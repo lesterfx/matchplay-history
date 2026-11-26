@@ -30,7 +30,7 @@ async function rate_limit() {
 }
 let token = ''
 let invalid_token = 'API token invalid'
-let base_url = 'https://app.matchplay.events/api/'
+let base_url = 'https://api.matchplay.events/api/'
 async function get(options) {
     const headers = new Headers();
 	
