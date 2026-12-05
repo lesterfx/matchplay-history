@@ -701,6 +701,7 @@ function load_standings_settings() {
 
 	if (settings.minscore) document.getElementById('score-min').value = settings.minscore
 	if (settings.maxscore) document.getElementById('score-max').value = settings.maxscore
+	if (settings.keep) document.getElementById('keep').value = settings.keep
 	if (settings.combine_names !== undefined) document.getElementById('combine-names').checked = settings.combine_names
 	if (settings.custom_column_header) document.getElementById('custom-column-header').value = settings.custom_column_header
 
@@ -726,6 +727,7 @@ function get_standings_settings() {
 	
 	settings.minscore = Number(document.getElementById('score-min').value)
 	settings.maxscore = Number(document.getElementById('score-max').value)
+	settings.keep = Number(document.getElementById('keep').value)
 	settings.combine_names = document.getElementById('combine-names').checked
 	settings.custom_column_header = document.getElementById('custom-column-header').value
 
@@ -853,13 +855,45 @@ async function show_standings_table(settings_already_loaded) {
 	}
 	let overall_standings = {}
 	let overall_place = {}
+	let keep_count = Number.isFinite(standings_settings.keep) ?
+		Math.max(0, Math.floor(standings_settings.keep)) : 0
+	let dropped_tournaments_by_player = new Map()
 	for (let id of Object.keys(loaded_standings.player_standings_by_player)) {
 		overall_standings[id] = 0
 		overall_place[id] = 0
-		for (let position of Object.values(loaded_standings.player_standings_by_player[id])) {
-			overall_standings[id] += calculate_points(position)
+		let player_scores = []
+		for (let tournament of loaded_standings.standings_tournaments) {
+			let position = loaded_standings.player_standings_by_player[id][tournament.tournamentId]
+			if (position === undefined) {
+				continue
+			}
 			overall_place[id] += position
+			player_scores.push({
+				tournament_id: tournament.tournamentId,
+				position: position,
+				score: calculate_points(position)
+			})
 		}
+		player_scores.sort((a, b) => b.score - a.score)
+		let kept_scores = player_scores.slice(0, keep_count)
+		let kept_tournament_ids = new Set(kept_scores.map(score => score.tournament_id))
+		let scored_tournament_ids = new Set(player_scores.map(score => score.tournament_id))
+		let dropped_tournament_ids = new Set(
+			player_scores
+				.filter(score => !kept_tournament_ids.has(score.tournament_id))
+				.map(score => score.tournament_id)
+		)
+		let dropped_count = Math.max(0, loaded_standings.standings_tournaments.length - keep_count)
+		for (let tournament of loaded_standings.standings_tournaments) {
+			if (dropped_tournament_ids.size >= dropped_count) {
+				break
+			}
+			if (!scored_tournament_ids.has(tournament.tournamentId)) {
+				dropped_tournament_ids.add(tournament.tournamentId)
+			}
+		}
+		dropped_tournaments_by_player.set(Number(id), dropped_tournament_ids)
+		overall_standings[id] = kept_scores.reduce((total, score) => total + score.score, 0)
 	}
 
 	let table = document.getElementById('standings-table')
@@ -1039,7 +1073,11 @@ async function show_standings_table(settings_already_loaded) {
 		for (let tournament of loaded_standings.standings_tournaments) {
 			td = document.createElement('td')
 			// td.classList.add('wk')
-			let val = calculate_points(loaded_standings.player_standings_by_player[id][tournament.tournamentId])
+			let position = loaded_standings.player_standings_by_player[id][tournament.tournamentId]
+			let val = calculate_points(position)
+			if (dropped_tournaments_by_player.get(id).has(tournament.tournamentId)) {
+				td.classList.add('dropped')
+			}
 			if (val) {
 				td.innerHTML = val
 			} else {
